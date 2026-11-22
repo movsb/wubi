@@ -162,6 +162,8 @@ struct InputEngine {
         return true
     }
     private var punctuation = ChinesePunctuation()
+    private enum DecimalContext { case none, digit, decimal, deletedDecimal }
+    private var decimalContext: DecimalContext = .none
     private let usage: WordUsageStore?
     private let lookup: (String) -> [String]
     private let pinyinLookup: (String) -> [String]
@@ -237,6 +239,37 @@ struct InputEngine {
     }
 
     mutating func handle(_ key: InputKey) -> InputResult {
+        let previousEnglishMode = englishMode
+        let previousPinyinMode = pinyinMode
+        let result = handleInput(key)
+        if key.isModifierChange {
+            if previousEnglishMode != englishMode || previousPinyinMode != pinyinMode {
+                decimalContext = .none
+            }
+            return result
+        }
+        if key.shortcut || englishMode {
+            decimalContext = .none
+        } else if !result.handled && key.code == 51 && decimalContext == .decimal {
+            decimalContext = .deletedDecimal
+        } else {
+            let inserted = result.effects.compactMap { effect -> String? in
+                if case .insert(let text) = effect { return text }
+                return nil
+            }.joined()
+            let output = inserted.isEmpty && !result.handled ? key.text : inserted
+            if output == ".", key.text == ".", !key.capsLock, decimalContext == .digit {
+                decimalContext = .decimal
+            } else if let last = output.utf8.last, (48...57).contains(last) {
+                decimalContext = .digit
+            } else {
+                decimalContext = .none
+            }
+        }
+        return result
+    }
+
+    private mutating func handleInput(_ key: InputKey) -> InputResult {
         if key.isModifierChange { return handleModifiers(key) }
         shiftTapPending = false
         rightShiftTapPending = false
@@ -369,7 +402,7 @@ struct InputEngine {
             selectPage(page + ((text == "," || text == "，") ? -1 : 1))
             return refresh()
         }
-        if !key.capsLock, let symbol = punctuation.convert(text) {
+        if !key.capsLock, let symbol = (text == "." && decimalContext == .digit ? "." : punctuation.convert(text)) {
             var effects = commit()
             effects.append(insert(symbol))
             if let hint = ChinesePunctuation.quoteHint(for: symbol) {
@@ -429,6 +462,7 @@ struct InputEngine {
     mutating func deactivate() -> [InputEffect] {
         let effects = commit()
         punctuation.reset()
+        decimalContext = .none
         leftShiftPressed = false
         rightShiftPressed = false
         shiftTapPending = false

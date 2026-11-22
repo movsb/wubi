@@ -72,6 +72,31 @@ struct Session {
 }
 
 func runInputEngineTests() {
+    var decimal = Session()
+    decimal.type("3.14")
+    check(decimal.output == "3.14", "period after a digit inserts a decimal point")
+    decimal.key(".")
+    decimal.key(code: 51)
+    decimal.key(".")
+    check(decimal.output == "3.14。", "deleting a decimal point and retyping inserts a Chinese period")
+    decimal.type("2.")
+    check(decimal.output == "3.14。2.", "a new digit enables decimal punctuation again")
+    decimal.key(code: 51)
+    decimal.key(" ", code: 49)
+    decimal.key(".")
+    check(decimal.output.hasSuffix("2 。"), "other input clears the decimal retry context")
+    decimal.type("5")
+    decimal.key(code: 123)
+    decimal.key(".")
+    check(decimal.output.hasSuffix("5。"), "cursor movement clears the numeric context")
+    decimal.type("6")
+    decimal.deactivate()
+    decimal.key(".")
+    check(decimal.output.hasSuffix("6。"), "deactivation clears the numeric context")
+    decimal.type("7")
+    decimal.key(".", capsLock: true)
+    check(decimal.output.hasSuffix("7."), "Caps Lock preserves ASCII punctuation")
+
     var tones = Session(wubiCandidates: { code in
         code == "p" ? [.init(text: "之", remainingCode: "")] : []
     })
