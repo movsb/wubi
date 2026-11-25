@@ -112,6 +112,8 @@ struct InputEngine {
     private(set) var selectedIndex = 0
     private(set) var englishMode = false
     private(set) var pinyinMode = false
+    private var temporaryPinyinMode = false
+    private var usesPinyin: Bool { pinyinMode || temporaryPinyinMode }
     private var leftShiftPressed = false
     private var rightShiftPressed = false
     private var rightShiftTapPending = false
@@ -135,7 +137,7 @@ struct InputEngine {
     var editingManualPhrase: Bool { manualBuffer != nil }
     // Keep a native composition active so command keys stay routed through the IME.
     // This placeholder is removed on every exit; the actual phrase stays private.
-    var markedText: String { editingManualPhrase ? "\u{200b}" : code }
+    var markedText: String { editingManualPhrase ? "\u{200b}" : (temporaryPinyinMode ? ";" + code : code) }
     var choosingManualReading: Bool { editingManualPhrase && phraseWord != nil }
     private mutating func cancelManualPhrase() {
         manualBuffer = nil
@@ -222,7 +224,7 @@ struct InputEngine {
     private var ordinaryCandidates: [InputCandidate] {
         guard !englishMode else { return [] }
         if searchingUnicode { return unicodeSearchCandidates }
-        if pinyinMode {
+        if usesPinyin {
             guard code.utf8.allSatisfy({ (97...122).contains($0) || $0 == 39 }) else { return [] }
             let values = pinyinCandidates?(code) ?? pinyinLookup(code).map { InputCandidate(text: $0, remainingCode: "") }
             return usage?.rank(values) ?? values
@@ -280,6 +282,12 @@ struct InputEngine {
             return InputResult(handled: false, effects: commit())
         }
         let text = key.text
+        if !key.capsLock, !englishMode, !usesPinyin, code.isEmpty,
+           !editingManualPhrase, !collectingPhrase, text == ";" {
+            temporaryPinyinMode = true
+            selectedIndex = 0
+            return InputResult(handled: true, effects: [.refresh, .modeHint("拼")])
+        }
         if !key.capsLock, !editingManualPhrase, !collectingPhrase,
            (code == "u" || code == "U"), text == "+" || text == "?" {
             code += text
@@ -300,7 +308,7 @@ struct InputEngine {
            !editingManualPhrase, !collectingPhrase {
             return InputResult(handled: true, effects: [insert("\t")])
         }
-        if !key.capsLock, !pinyinMode, !editingManualPhrase, !collectingPhrase, code == "z", text == "m" {
+        if !key.capsLock, !usesPinyin, !editingManualPhrase, !collectingPhrase, code == "z", text == "m" {
             code = ""; selectedIndex = 0
             manualBuffer = ""
             return refresh()
@@ -337,17 +345,17 @@ struct InputEngine {
             let navigation = [125, 126].contains(key.code) || [",", ".", "，", "。"].contains(text)
             let selection = key.code == 49 || (Int(text).map { (1...5).contains($0) } ?? false)
             let letter = text.utf8.count == 1 && text.utf8.allSatisfy { (97...122).contains($0) }
-            let editingKey = !choosingManualReading && (letter || key.code == 51 || (pinyinMode && text == "'"))
+            let editingKey = !choosingManualReading && (letter || key.code == 51 || (usesPinyin && text == "'"))
             if key.capsLock || !(navigation || selection || editingKey) { return refresh() }
             if (navigation || selection) && candidateCount == 0 { return refresh() }
         }
-        if !key.capsLock, text == "*", !code.isEmpty, (pinyinMode || code.count <= 4),
-           code.utf8.allSatisfy({ (97...122).contains($0) || (pinyinMode && $0 == 39) }),
+        if !key.capsLock, text == "*", !code.isEmpty, (usesPinyin || code.count <= 4),
+           code.utf8.allSatisfy({ (97...122).contains($0) || (usesPinyin && $0 == 39) }),
            !code.utf8.allSatisfy({ $0 == 39 }) {
             cancelCollection()
             let request = UUID()
             externalRequest = request
-            return InputResult(handled: true, effects: [.refresh, .queryExternal(code, request, pinyin: pinyinMode)])
+            return InputResult(handled: true, effects: [.refresh, .queryExternal(code, request, pinyin: usesPinyin)])
         }
         if collectingPhrase {
             if key.code == 53 || key.code == 51 {
@@ -381,13 +389,17 @@ struct InputEngine {
                 cancelCollection()
             }
         }
+        if temporaryPinyinMode, code.isEmpty, key.code == 53 {
+            temporaryPinyinMode = false
+            return refresh()
+        }
         if text.utf8.count == 1, let byte = text.utf8.first,
            (97...122).contains(byte) || (65...90).contains(byte), !key.capsLock {
             code += text
             selectedIndex = 0
             return refresh()
         }
-        if pinyinMode, !code.isEmpty, text == "'", !key.capsLock {
+        if usesPinyin, !code.isEmpty, text == "'", !key.capsLock {
             code += text
             selectedIndex = 0
             return refresh()
@@ -410,15 +422,23 @@ struct InputEngine {
             }
             return InputResult(handled: true, effects: effects)
         }
-        guard !code.isEmpty || choosingManualReading else { return InputResult(handled: false) }
+        guard !code.isEmpty || choosingManualReading || temporaryPinyinMode else { return InputResult(handled: false) }
         switch key.code {
         case 53:
-            code = ""; selectedIndex = 0
+            code = ""; selectedIndex = 0; temporaryPinyinMode = false
         case 51:
-            code.removeLast(); selectedIndex = 0
+            if code.isEmpty { temporaryPinyinMode = false }
+            else { code.removeLast() }
+            selectedIndex = 0
         case 36, 76:
+            if temporaryPinyinMode, code.isEmpty {
+                return InputResult(handled: true, effects: [insert("；")])
+            }
             return InputResult(handled: true, effects: [insert(code)])
         case 49:
+            if temporaryPinyinMode, code.isEmpty {
+                return InputResult(handled: true, effects: [insert("；")])
+            }
             return InputResult(handled: true, effects: commit())
         case 126:
             selectedIndex = max(0, selectedIndex - 1)
@@ -467,6 +487,7 @@ struct InputEngine {
         rightShiftPressed = false
         shiftTapPending = false
         rightShiftTapPending = false
+        temporaryPinyinMode = false
         return effects
     }
 
@@ -482,6 +503,7 @@ struct InputEngine {
                 rightShiftTapPending = false
                 if shouldToggle {
                     var effects: [InputEffect] = []
+                    temporaryPinyinMode = false
                     if editingManualPhrase { code = ""; cancelCollection() }
                     else if enteringUnicode || searchingUnicode || enteringPinyinTones { effects += commit() }
                     else if !code.isEmpty { effects.append(insert(code)) }
@@ -509,6 +531,7 @@ struct InputEngine {
             shiftTapPending = false
             if shouldToggle {
                 var effects: [InputEffect] = []
+                temporaryPinyinMode = false
                 // Preserve an unfinished word as typed when explicitly switching to English.
                 if editingManualPhrase { cancelManualPhrase(); effects.append(.refresh) }
                 else if enteringUnicode || searchingUnicode || enteringPinyinTones { effects += commit() }
@@ -662,6 +685,7 @@ struct InputEngine {
     private mutating func insert(_ text: String) -> InputEffect {
         cancelCollection()
         code = ""; selectedIndex = 0
+        temporaryPinyinMode = false
         return .insert(text)
     }
 }

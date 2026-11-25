@@ -96,6 +96,32 @@ func runPinyinTests() throws {
     session.modifiers(code: 60, leftDown: false)
     check(!session.engine.pinyinMode, "deactivation cancels pending right Shift tap")
 
+    var tempSession = Session(pinyinLookup: dictionary.lookup)
+    tempSession.key(";")
+    check(!tempSession.engine.pinyinMode && tempSession.engine.code.isEmpty && tempSession.marked == ";"
+          && tempSession.modeHints == ["拼"],
+          "semicolon enters temporary Pinyin in the preedit without changing the persistent mode")
+    tempSession.type("ni'hao")
+    check(tempSession.engine.choices == ["你好"] && tempSession.marked == ";ni'hao",
+          "temporary Pinyin accepts apostrophe-separated spelling after the visible marker")
+    tempSession.key(" ", code: 49)
+    check(tempSession.output == "你好" && !tempSession.engine.pinyinMode, "selecting a temporary Pinyin candidate returns to Wubi")
+    tempSession.type("q")
+    check(tempSession.engine.choices == ["我", "金"] && tempSession.marked == "q", "Wubi resumes immediately after the temporary word")
+    tempSession.key("\u{1b}", code: 53)
+    tempSession.key(";")
+    tempSession.type("ni")
+    tempSession.key("\u{1b}", code: 53)
+    tempSession.type("q")
+    check(tempSession.engine.choices == ["我", "金"] && tempSession.marked == "q", "Escape cancels temporary Pinyin and restores Wubi")
+    for (label, keyCode) in [("Space", UInt16(49)), ("Return", UInt16(36)), ("keypad Enter", UInt16(76))] {
+        var punctuationOnly = Session(pinyinLookup: dictionary.lookup)
+        punctuationOnly.key(";")
+        punctuationOnly.key(keyCode == 49 ? " " : "\r", code: keyCode)
+        check(punctuationOnly.output == "；" && punctuationOnly.marked.isEmpty && !punctuationOnly.engine.pinyinMode,
+              "\(label) commits the temporary-mode marker as Chinese semicolon when no Pinyin was entered")
+    }
+
     let realPath = "pinyin_simp.txt"
     if FileManager.default.fileExists(atPath: realPath) {
         let real = try PinyinDictionary(url: URL(fileURLWithPath: realPath))
@@ -108,5 +134,5 @@ func runPinyinTests() throws {
     } else {
         print("SKIP: optional downloaded Pinyin dictionary; fixture tests still run")
     }
-    print("PASS: Pinyin dictionary, right Shift and three-mode switching regressions")
+    print("PASS: Pinyin dictionary, right Shift, temporary Pinyin and three-mode switching regressions")
 }

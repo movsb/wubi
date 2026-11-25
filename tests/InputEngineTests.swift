@@ -41,7 +41,7 @@ struct Session {
             switch effect {
             case .insert(let text): output += text; marked = ""
             case .queryExternal, .queryUnicode, .savePhrase: break
-            case .refresh: marked = engine.code
+            case .refresh: marked = engine.markedText
             case .quoteHint(let text): hints.append(text)
             case .modeHint(let text): modeHints.append(text)
             case .beep: beeps += 1
