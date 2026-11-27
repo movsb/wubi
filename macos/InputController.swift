@@ -433,7 +433,7 @@ class WubiInputController: IMKInputController {
             let word = NSAttributedString(string: preview, attributes: attributes)
             text.append(word)
             leftWidth = max(leftWidth, number.size().width + word.size().width)
-            let annotation = engine.pinyinMode && !engine.searchingUnicode
+            let annotation = engine.usesPinyin && !engine.searchingUnicode
                 ? DictionaryStore.shared.wubi.reverseLookup(candidate.text) ?? ""
                 : candidate.remainingCode
             if engine.searchingUnicode {
@@ -458,7 +458,7 @@ class WubiInputController: IMKInputController {
             if !engine.collectingPhrase && !engine.editingManualPhrase && !engine.searchingUnicode {
                 let range = NSRange(location: rowStart, length: text.length - rowStart)
                 text.addAttribute(CandidateLabel.candidateWord, value: candidate.text, range: range)
-                if !engine.pinyinMode {
+                if !engine.usesPinyin {
                     text.addAttribute(CandidateLabel.candidateCode, value: code + candidate.remainingCode, range: range)
                 }
             }

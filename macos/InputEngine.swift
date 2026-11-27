@@ -113,7 +113,7 @@ struct InputEngine {
     private(set) var englishMode = false
     private(set) var pinyinMode = false
     private var temporaryPinyinMode = false
-    private var usesPinyin: Bool { pinyinMode || temporaryPinyinMode }
+    var usesPinyin: Bool { pinyinMode || temporaryPinyinMode }
     private var leftShiftPressed = false
     private var rightShiftPressed = false
     private var rightShiftTapPending = false

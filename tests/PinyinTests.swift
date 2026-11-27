@@ -98,6 +98,8 @@ func runPinyinTests() throws {
 
     var tempSession = Session(pinyinLookup: dictionary.lookup)
     tempSession.key(";")
+    check(tempSession.engine.usesPinyin && !tempSession.engine.pinyinMode,
+          "candidate UI recognizes temporary Pinyin independently of the persistent mode")
     check(!tempSession.engine.pinyinMode && tempSession.engine.code.isEmpty && tempSession.marked == ";"
           && tempSession.modeHints == ["拼"],
           "semicolon enters temporary Pinyin in the preedit without changing the persistent mode")
@@ -105,7 +107,7 @@ func runPinyinTests() throws {
     check(tempSession.engine.choices == ["你好"] && tempSession.marked == ";ni'hao",
           "temporary Pinyin accepts apostrophe-separated spelling after the visible marker")
     tempSession.key(" ", code: 49)
-    check(tempSession.output == "你好" && !tempSession.engine.pinyinMode, "selecting a temporary Pinyin candidate returns to Wubi")
+    check(tempSession.output == "你好" && !tempSession.engine.pinyinMode && !tempSession.engine.usesPinyin, "selecting a temporary Pinyin candidate returns to Wubi")
     tempSession.type("q")
     check(tempSession.engine.choices == ["我", "金"] && tempSession.marked == "q", "Wubi resumes immediately after the temporary word")
     tempSession.key("\u{1b}", code: 53)
